@@ -1,0 +1,7 @@
+# Dados gerados em execução (contêm utilizadores e vendas)
+data/*.csv
+
+# Temporários
+*.tmp
+*.swp
+*~
