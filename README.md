@@ -68,7 +68,7 @@ minimercado-shell/
 
 | Ficheiro           | Colunas |
 |--------------------|---------|
-| `utilizadores.csv` | id;username;hash;perfil;nome;ativo |
+| `utilizadores.csv` | id;nome;usuario;senha(hash SHA-256);perfil |
 | `produtos.csv`     | id;codigo;nome;categoria;custo;venda;stock;stock_min;ativo |
 | `clientes.csv`     | id;nome;telefone;pontos |
 | `vendas.csv`       | id;data;operador;cliente_id;total;pagamento |

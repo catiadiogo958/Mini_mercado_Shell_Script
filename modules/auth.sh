@@ -10,11 +10,12 @@ login() {
         read -r -p "Utilizador: " user
         read -r -s -p "Senha: " pass; echo
         h=$(hash_senha "$pass")
-        linha=$(awk -F';' -v u="$user" -v h="$h" '$2==u && $3==h && $6==1 {print; exit}' "$F_UTILIZADORES")
+        # Colunas: 1=ID 2=NOME 3=USUARIO 4=SENHA 5=PERFIL
+        linha=$(awk -F';' -v u="$user" -v h="$h" '$3==u && $4==h {print; exit}' "$F_UTILIZADORES")
         if [ -n "$linha" ]; then
             USER_ID=$(echo "$linha" | cut -d';' -f1)
-            USER_PERFIL=$(echo "$linha" | cut -d';' -f4)
-            USER_NOME=$(echo "$linha" | cut -d';' -f5)
+            USER_NOME=$(echo "$linha" | cut -d';' -f2)
+            USER_PERFIL=$(echo "$linha" | cut -d';' -f5)
             return 0
         fi
         msg_erro "Credenciais inválidas."
@@ -39,9 +40,9 @@ pode_editar_produtos() { [ "$USER_PERFIL" = "admin" ] || [ "$USER_PERFIL" = "ger
 
 # ---------- Gestão de utilizadores (só admin) ----------
 listar_utilizadores() {
-    printf "${AMARELO}%-4s %-15s %-12s %-22s %-6s${RESET}\n" "ID" "USERNAME" "PERFIL" "NOME" "ATIVO"
+    printf "${AMARELO}%-4s %-24s %-15s %-12s${RESET}\n" "ID" "NOME" "USUARIO" "PERFIL"
     linha
-    awk -F';' '{printf "%-4s %-15s %-12s %-22s %-6s\n", $1,$2,$4,$5,($6==1?"sim":"não")}' "$F_UTILIZADORES"
+    awk -F';' '{printf "%-4s %-24s %-15s %-12s\n", $1,substr($2,1,24),$3,$5}' "$F_UTILIZADORES"
 }
 
 criar_utilizador() {
@@ -50,7 +51,7 @@ criar_utilizador() {
     read -r -p "Username: " username
     username=$(limpar_texto "$username")
     [ -z "$username" ] && { msg_erro "Username vazio."; pausar; return; }
-    if awk -F';' -v u="$username" '$2==u{f=1} END{exit !f}' "$F_UTILIZADORES"; then
+    if awk -F';' -v u="$username" '$3==u{f=1} END{exit !f}' "$F_UTILIZADORES"; then
         msg_erro "Esse username já existe."; pausar; return
     fi
     read -r -p "Nome completo: " nome; nome=$(limpar_texto "$nome")
@@ -62,22 +63,22 @@ criar_utilizador() {
         1) perfil="admin" ;; 2) perfil="gerente" ;; 3) perfil="caixa" ;; 4) perfil="repositor" ;;
         *) msg_erro "Perfil inválido."; pausar; return ;;
     esac
-    echo "$(proximo_id "$F_UTILIZADORES");$username;$(hash_senha "$pass");$perfil;$nome;1" >> "$F_UTILIZADORES"
+    echo "$(proximo_id "$F_UTILIZADORES");$nome;$username;$(hash_senha "$pass");$perfil" >> "$F_UTILIZADORES"
     msg_ok "Utilizador criado."; pausar
 }
 
-alternar_utilizador() {
-    cabecalho "ATIVAR / DESATIVAR UTILIZADOR"
+remover_utilizador() {
+    cabecalho "REMOVER UTILIZADOR"
     listar_utilizadores; echo
-    local id linha ativo novo
+    local id linha tmp
     read -r -p "ID do utilizador: " id
     linha=$(buscar_por_id "$F_UTILIZADORES" "$id")
     [ -z "$linha" ] && { msg_erro "Não encontrado."; pausar; return; }
-    [ "$id" = "$USER_ID" ] && { msg_erro "Não pode desativar a sua própria conta."; pausar; return; }
-    ativo=$(echo "$linha" | cut -d';' -f6)
-    [ "$ativo" = "1" ] && novo=0 || novo=1
-    substituir_linha "$F_UTILIZADORES" "$id" "$(echo "$linha" | awk -F';' -v OFS=';' -v n="$novo" '{$6=n; print}')"
-    msg_ok "Estado alterado."; pausar
+    [ "$id" = "$USER_ID" ] && { msg_erro "Não pode remover a sua própria conta."; pausar; return; }
+    confirmar "Remover '$(echo "$linha" | cut -d';' -f3)'?" || return
+    tmp=$(mktemp)
+    awk -F';' -v id="$id" '$1!=id' "$F_UTILIZADORES" > "$tmp" && mv "$tmp" "$F_UTILIZADORES"
+    msg_ok "Utilizador removido."; pausar
 }
 
 alterar_senha() {
@@ -85,13 +86,13 @@ alterar_senha() {
     local atual nova h linha
     read -r -s -p "Senha atual: " atual; echo
     linha=$(buscar_por_id "$F_UTILIZADORES" "$USER_ID")
-    if [ "$(echo "$linha" | cut -d';' -f3)" != "$(hash_senha "$atual")" ]; then
+    if [ "$(echo "$linha" | cut -d';' -f4)" != "$(hash_senha "$atual")" ]; then
         msg_erro "Senha atual incorreta."; pausar; return
     fi
     read -r -s -p "Nova senha: " nova; echo
     [ ${#nova} -lt 4 ] && { msg_erro "Senha demasiado curta."; pausar; return; }
     h=$(hash_senha "$nova")
-    substituir_linha "$F_UTILIZADORES" "$USER_ID" "$(echo "$linha" | awk -F';' -v OFS=';' -v h="$h" '{$3=h; print}')"
+    substituir_linha "$F_UTILIZADORES" "$USER_ID" "$(echo "$linha" | awk -F';' -v OFS=';' -v h="$h" '{$4=h; print}')"
     msg_ok "Senha alterada."; pausar
 }
 
@@ -101,13 +102,13 @@ menu_utilizadores() {
         cabecalho "UTILIZADORES"
         echo -e "  ${AMARELO}1${RESET}) Listar"
         echo -e "  ${AMARELO}2${RESET}) Criar utilizador"
-        echo -e "  ${AMARELO}3${RESET}) Ativar / desativar"
+        echo -e "  ${AMARELO}3${RESET}) Remover utilizador"
         echo -e "  ${AMARELO}0${RESET}) Voltar"
         echo; read -r -p "Opção: " op
         case "$op" in
             1) cabecalho "UTILIZADORES"; listar_utilizadores; pausar ;;
             2) criar_utilizador ;;
-            3) alternar_utilizador ;;
+            3) remover_utilizador ;;
             0) return ;;
             *) msg_erro "Opção inválida."; sleep 1 ;;
         esac
